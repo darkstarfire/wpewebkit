@@ -86,6 +86,11 @@ void WebPrintOperationWPE::startPrint(WebCore::PrintContext* printContext, Print
         return;
     }
 
+    // The page's @page margins win over the requested ones: the pages were laid
+    // out with them (beginPrinting uses PrintContext::computedPageSize()), so they
+    // are drawn with them too.
+    m_printInfo.margin = m_printContext->computedPageMargin(m_printInfo.margin);
+
     m_pages.reserveCapacity(std::max<size_t>(m_printContext->pageCount(), 1));
 
     if (m_printInfo.printMode == PrintInfo::PrintMode::Sync) {
@@ -204,7 +209,7 @@ void WebPrintOperationWPE::finish()
     }
     pdf->close();
 
-    complete(WebCore::SharedBuffer::create(WebCore::DataSegment::create(stream.detachAsData())), { });
+    complete(WebCore::SharedBuffer::create(Ref<const WebCore::DataSegment> { WebCore::DataSegment::create(stream.detachAsData()) }), { });
 }
 
 void WebPrintOperationWPE::fail(const String& description)

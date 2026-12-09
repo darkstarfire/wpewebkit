@@ -45,7 +45,9 @@ struct WebKit::PrintInfo {
     GRefPtr<GtkPrintSettings> printSettings;
     GRefPtr<GtkPageSetup> pageSetup;
     WebKit::PrintInfo::PrintMode printMode;
-#elif PLATFORM(WPE)
+#endif
+
+#if PLATFORM(WPE)
     WebCore::FloatSize paperSize;
     WebKit::PrintInfo::PrintMode printMode;
 #endif
