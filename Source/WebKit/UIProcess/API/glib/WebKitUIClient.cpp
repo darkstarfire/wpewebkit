@@ -332,6 +332,16 @@ private:
     }
 #endif
 
+#if PLATFORM(WPE)
+    // window.print(): the page waits for completionHandler, which runs once the
+    // PDFs started by the "print" signal handlers are done (or right away if
+    // none is started).
+    void printFrame(WebPageProxy&, WebFrameProxy& frame, const WebCore::FloatSize&, CompletionHandler<void()>&& completionHandler) final
+    {
+        webkitWebViewRunDOMPrintOperation(m_webView, frame, WTF::move(completionHandler));
+    }
+#endif
+
     bool canRunModal() const final { return true; }
 
     void runModal(WebPageProxy&) final

@@ -41,7 +41,7 @@ G_BEGIN_DECLS
 #endif
 #define WEBKIT_WEB_EXTENSION_MATCH_PATTERN_ERROR webkit_web_extension_match_pattern_error_quark ()
 
-#if PLATFORM(GTK)
+#if PLATFORM(GTK) || PLATFORM(WPE)
 #define WEBKIT_PRINT_ERROR                       webkit_print_error_quark ()
 #endif
 
@@ -121,7 +121,7 @@ typedef enum {
     WEBKIT_DOWNLOAD_ERROR_DESTINATION = 401
 } WebKitDownloadError;
 
-#if PLATFORM(GTK)
+#if PLATFORM(GTK) || PLATFORM(WPE)
 /**
  * WebKitPrintError:
  * @WEBKIT_PRINT_ERROR_GENERAL: Unspecified error during a print operation
@@ -251,7 +251,7 @@ webkit_plugin_error_quark                      (void);
 WEBKIT_API GQuark
 webkit_download_error_quark                    (void);
 
-#if PLATFORM(GTK)
+#if PLATFORM(GTK) || PLATFORM(WPE)
 WEBKIT_API GQuark
 webkit_print_error_quark                       (void);
 #endif

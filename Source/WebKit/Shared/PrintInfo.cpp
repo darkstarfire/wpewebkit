@@ -34,6 +34,8 @@ PrintInfo::PrintInfo(float pageSetupScaleFactor, float availablePaperWidth, floa
 #endif
 #if PLATFORM(GTK)
     , GRefPtr<GtkPrintSettings>&& printSettings, GRefPtr<GtkPageSetup>&& pageSetup, PrintMode printMode
+#elif PLATFORM(WPE)
+    , WebCore::FloatSize paperSize, PrintMode printMode
 #endif
     )
     : pageSetupScaleFactor(pageSetupScaleFactor)
@@ -46,6 +48,9 @@ PrintInfo::PrintInfo(float pageSetupScaleFactor, float availablePaperWidth, floa
 #if PLATFORM(GTK)
     , printSettings(WTF::move(printSettings))
     , pageSetup(WTF::move(pageSetup))
+    , printMode(printMode)
+#elif PLATFORM(WPE)
+    , paperSize(paperSize)
     , printMode(printMode)
 #endif
 {

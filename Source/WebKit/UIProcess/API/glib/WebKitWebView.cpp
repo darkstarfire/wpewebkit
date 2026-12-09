@@ -128,7 +128,10 @@
 #if ENABLE(WPE_PLATFORM)
 #include "WebKitInputMethodContextImplWPE.h"
 #endif
+#include "PrintInfo.h"
 #include "WebKitColor.h"
+#include <WebCore/ResourceError.h>
+#include <WebCore/SharedMemory.h>
 #endif
 
 #if ENABLE(2022_GLIB_API)
@@ -173,7 +176,7 @@ enum {
 
     MOUSE_TARGET_CHANGED,
 
-#if PLATFORM(GTK)
+#if PLATFORM(GTK) || PLATFORM(WPE)
     PRINT,
 #endif
 
@@ -383,6 +386,14 @@ struct _WebKitWebViewPrivate {
     Vector<FrameDisplayedCallback> frameDisplayedCallbacks;
     bool inFrameDisplayed;
     HashSet<unsigned> frameDisplayedCallbacksToRemove;
+
+    // window.print(): the reply the page is waiting for, held until the PDF
+    // operations started by the "print" handlers finish, and the frame to print.
+    CompletionHandler<void()> domPrintCompletionHandler;
+    RefPtr<WebFrameProxy> domPrintFrame;
+    unsigned pendingDOMPrintOperations;
+    // One webkit_web_view_print_to_pdf() at a time per view.
+    bool isPrintingToPDF;
 #endif
 
     RefPtr<API::PageConfiguration> configurationForNextRelatedView;
@@ -1310,6 +1321,11 @@ static void webkitWebViewDispose(GObject* object)
     }
 
 #if PLATFORM(WPE)
+    // A page waiting in window.print() is never left hanging.
+    webView->priv->domPrintFrame = nullptr;
+    if (auto completionHandler = WTF::move(webView->priv->domPrintCompletionHandler))
+        completionHandler();
+
     webView->priv->view->close();
 #endif
 
@@ -2322,6 +2338,35 @@ static void webkit_web_view_class_init(WebKitWebViewClass* webViewClass)
         WEBKIT_TYPE_PRINT_OPERATION);
 #endif // PLATFORM(GTK)
 
+#if PLATFORM(WPE)
+    /**
+     * WebKitWebView::print:
+     * @web_view: the #WebKitWebView on which the signal is emitted
+     *
+     * Emitted when printing is requested on @web_view by a JavaScript call to
+     * `window.print()`, in the main frame or in any subframe.
+     *
+     * The page stays blocked in `window.print()` until the handlers return and
+     * every webkit_web_view_print_to_pdf() call made from inside them finishes,
+     * so the PDF gets the content the page prepared for printing (between the
+     * `beforeprint` and `afterprint` events) and prints the frame that asked.
+     * If no handler starts a PDF, `window.print()` returns right away.
+     *
+     * Returns: %TRUE to stop other handlers from being invoked for the event.
+     *    %FALSE to propagate the event further.
+     *
+     * Since: 2.54 (Jangada patch)
+     */
+    signals[PRINT] = g_signal_new(
+        "print",
+        G_TYPE_FROM_CLASS(webViewClass),
+        G_SIGNAL_RUN_LAST,
+        0,
+        g_signal_accumulator_true_handled, nullptr,
+        g_cclosure_marshal_generic,
+        G_TYPE_BOOLEAN, 0);
+#endif // PLATFORM(WPE)
+
     /**
      * WebKitWebView::resource-load-started:
      * @web_view: the #WebKitWebView on which the signal is emitted
@@ -3089,6 +3134,195 @@ void webkitWebViewPrintFrame(WebKitWebView* webView, WebFrameProxy* frame)
     if (response == WEBKIT_PRINT_OPERATION_RESPONSE_CANCEL)
         return;
     g_signal_connect(printOperation.leakRef(), "finished", G_CALLBACK(g_object_unref), 0);
+}
+#endif
+
+#if PLATFORM(WPE)
+static void webkitWebViewFinishDOMPrintOperationIfDone(WebKitWebView* webView)
+{
+    auto* priv = webView->priv;
+    if (priv->pendingDOMPrintOperations)
+        return;
+
+    priv->domPrintFrame = nullptr;
+    if (auto completionHandler = WTF::move(priv->domPrintCompletionHandler))
+        completionHandler();
+}
+
+void webkitWebViewRunDOMPrintOperation(WebKitWebView* webView, WebFrameProxy& frame, CompletionHandler<void()>&& completionHandler)
+{
+    auto* priv = webView->priv;
+    // The page waits inside window.print(), so another one cannot arrive while
+    // this one is pending; never drop a reply anyway.
+    if (auto previousCompletionHandler = WTF::move(priv->domPrintCompletionHandler))
+        previousCompletionHandler();
+
+    priv->domPrintFrame = &frame;
+    priv->domPrintCompletionHandler = WTF::move(completionHandler);
+
+    gboolean returnValue;
+    g_signal_emit(webView, signals[PRINT], 0, &returnValue);
+
+    // Handlers that started no PDF (or no handlers at all): the page goes on now.
+    webkitWebViewFinishDOMPrintOperationIfDone(webView);
+}
+
+static void webkitWebViewPrintToPDFCancelled(GCancellable*, WebKitWebView* webView)
+{
+    // Ends printing in the web process: the operation stops drawing pages and
+    // answers with an error, which the task turns into G_IO_ERROR_CANCELLED.
+    getPage(webView).endPrinting();
+}
+
+/**
+ * webkit_web_view_print_to_pdf:
+ * @web_view: a #WebKitWebView
+ * @paper_width: the width of the paper, in points (1/72 of an inch), in portrait
+ * @paper_height: the height of the paper, in points, in portrait
+ * @landscape: whether to print in landscape orientation
+ * @margin_top: the top margin, in points
+ * @margin_right: the right margin, in points
+ * @margin_bottom: the bottom margin, in points
+ * @margin_left: the left margin, in points
+ * @scale: the scale of the content (1.0 for 100%)
+ * @cancellable: (nullable): a #GCancellable or %NULL to ignore
+ * @callback: (scope async): a #GAsyncReadyCallback to call when the PDF is ready
+ * @user_data: the data to pass to the callback function
+ *
+ * Asynchronously prints the page loaded in @web_view to a vector PDF, the way
+ * it is printed in the GTK port: with the print style sheets (`@media print`
+ * and `@page`), selectable text and embedded font subsets.
+ *
+ * When called from a #WebKitWebView::print handler, the frame that called
+ * `window.print()` is printed and the page waits for the PDF. Otherwise the
+ * main frame is printed and the pages are drawn one at a time, without
+ * blocking the page for the whole document.
+ *
+ * Only one PDF can be generated at a time for each view: a second call while
+ * one is running fails with %WEBKIT_PRINT_ERROR_GENERAL.
+ *
+ * When the operation is finished, @callback will be called. You must call
+ * webkit_web_view_print_to_pdf_finish() to get the result of the operation.
+ *
+ * Since: 2.54 (Jangada patch)
+ */
+void webkit_web_view_print_to_pdf(WebKitWebView* webView, gdouble paperWidth, gdouble paperHeight, gboolean landscape, gdouble marginTop, gdouble marginRight, gdouble marginBottom, gdouble marginLeft, gdouble scale, GCancellable* cancellable, GAsyncReadyCallback callback, gpointer userData)
+{
+    g_return_if_fail(WEBKIT_IS_WEB_VIEW(webView));
+    g_return_if_fail(!cancellable || G_IS_CANCELLABLE(cancellable));
+
+    GRefPtr<GTask> task = adoptGRef(g_task_new(webView, cancellable, callback, userData));
+    g_task_set_source_tag(task.get(), reinterpret_cast<gpointer>(webkit_web_view_print_to_pdf));
+
+    auto* priv = webView->priv;
+    if (priv->isPrintingToPDF) {
+        g_task_return_new_error(task.get(), WEBKIT_PRINT_ERROR, WEBKIT_PRINT_ERROR_GENERAL, "%s", _("Another PDF is already being generated for this view"));
+        return;
+    }
+
+    if (!(paperWidth > 0) || !(paperHeight > 0) || !(scale > 0) || marginTop < 0 || marginRight < 0 || marginBottom < 0 || marginLeft < 0) {
+        g_task_return_new_error(task.get(), WEBKIT_PRINT_ERROR, WEBKIT_PRINT_ERROR_GENERAL, "%s", _("Invalid page setup"));
+        return;
+    }
+
+    FloatSize paperSize(paperWidth, paperHeight);
+    if (landscape)
+        paperSize = paperSize.transposedSize();
+    float availablePaperWidth = paperSize.width() - marginLeft - marginRight;
+    float availablePaperHeight = paperSize.height() - marginTop - marginBottom;
+    if (availablePaperWidth <= 0 || availablePaperHeight <= 0) {
+        g_task_return_new_error(task.get(), WEBKIT_PRINT_ERROR, WEBKIT_PRINT_ERROR_GENERAL, "%s", _("The margins do not fit in the paper"));
+        return;
+    }
+
+    auto& page = getPage(webView);
+    RefPtr frame = priv->domPrintFrame ? priv->domPrintFrame : RefPtr { page.mainFrame() };
+    if (!frame) {
+        g_task_return_new_error(task.get(), WEBKIT_PRINT_ERROR, WEBKIT_PRINT_ERROR_GENERAL, "%s", _("There is no page to print"));
+        return;
+    }
+
+    if (g_task_return_error_if_cancelled(task.get()))
+        return;
+
+    bool isDOMPrintOperation = !!priv->domPrintCompletionHandler;
+    PrintInfo printInfo(static_cast<float>(scale), availablePaperWidth, availablePaperHeight,
+        FloatBoxExtent(static_cast<float>(marginTop), static_cast<float>(marginRight), static_cast<float>(marginBottom), static_cast<float>(marginLeft)),
+        paperSize, isDOMPrintOperation ? PrintInfo::PrintMode::Sync : PrintInfo::PrintMode::Async);
+
+    priv->isPrintingToPDF = true;
+    if (isDOMPrintOperation)
+        priv->pendingDOMPrintOperations++;
+
+    // During window.print() the web process draws everything before answering,
+    // so there is nothing to stop early.
+    gulong cancelledHandlerID = 0;
+    if (cancellable && !isDOMPrintOperation)
+        cancelledHandlerID = g_cancellable_connect(cancellable, G_CALLBACK(webkitWebViewPrintToPDFCancelled), webView, nullptr);
+
+    page.drawPagesForPrinting(*frame, printInfo, [task = WTF::move(task), cancelledHandlerID, isDOMPrintOperation](std::optional<SharedMemory::Handle>&& handle, ResourceError&& error) mutable {
+        // The task keeps the view alive until here.
+        auto* webView = WEBKIT_WEB_VIEW(g_task_get_source_object(task.get()));
+        auto* priv = webView->priv;
+
+        if (cancelledHandlerID)
+            g_cancellable_disconnect(g_task_get_cancellable(task.get()), cancelledHandlerID);
+
+        // During window.print(), WebPageProxy::printFrame() ends printing when
+        // the page gets its reply.
+        if (!isDOMPrintOperation)
+            getPage(webView).endPrinting();
+        priv->isPrintingToPDF = false;
+
+        // The PDF is handed over without a copy: the bytes keep the mapping alive.
+        GRefPtr<GBytes> bytes;
+        if (handle && error.isNull()) {
+            if (RefPtr sharedMemory = SharedMemory::map(WTF::move(*handle), SharedMemory::Protection::ReadOnly)) {
+                auto span = sharedMemory->span();
+                if (!span.empty()) {
+                    bytes = adoptGRef(g_bytes_new_with_free_func(span.data(), span.size(), [](gpointer data) {
+                        static_cast<SharedMemory*>(data)->deref();
+                    }, sharedMemory.leakRef()));
+                }
+            }
+        }
+
+        if (g_task_return_error_if_cancelled(task.get())) {
+            // Already answered.
+        } else if (bytes)
+            g_task_return_pointer(task.get(), bytes.leakRef(), reinterpret_cast<GDestroyNotify>(g_bytes_unref));
+        else if (!error.isNull())
+            g_task_return_new_error(task.get(), WEBKIT_PRINT_ERROR, WEBKIT_PRINT_ERROR_GENERAL, "%s", error.localizedDescription().utf8().data());
+        else
+            g_task_return_new_error(task.get(), WEBKIT_PRINT_ERROR, WEBKIT_PRINT_ERROR_GENERAL, "%s", _("The page did not produce a PDF"));
+
+        if (isDOMPrintOperation) {
+            ASSERT(priv->pendingDOMPrintOperations);
+            if (priv->pendingDOMPrintOperations)
+                priv->pendingDOMPrintOperations--;
+            webkitWebViewFinishDOMPrintOperationIfDone(webView);
+        }
+    });
+}
+
+/**
+ * webkit_web_view_print_to_pdf_finish:
+ * @web_view: a #WebKitWebView
+ * @result: a #GAsyncResult
+ * @error: return location for error or %NULL to ignore
+ *
+ * Finishes an asynchronous operation started with webkit_web_view_print_to_pdf().
+ *
+ * Returns: (transfer full): the PDF document, or %NULL in case of error.
+ *
+ * Since: 2.54 (Jangada patch)
+ */
+GBytes* webkit_web_view_print_to_pdf_finish(WebKitWebView* webView, GAsyncResult* result, GError** error)
+{
+    g_return_val_if_fail(WEBKIT_IS_WEB_VIEW(webView), nullptr);
+    g_return_val_if_fail(g_task_is_valid(result, webView), nullptr);
+
+    return static_cast<GBytes*>(g_task_propagate_pointer(G_TASK(result), error));
 }
 #endif
 

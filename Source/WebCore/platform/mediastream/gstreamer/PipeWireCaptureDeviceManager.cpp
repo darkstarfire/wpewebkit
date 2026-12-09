@@ -54,10 +54,9 @@ void PipeWireCaptureDeviceManager::computeCaptureDevices(CompletionHandler<void(
         return;
     }
 
-#if PLATFORM(WPE)
-    callback();
-    return;
-#endif
+    // The WPE port lists cameras like the GTK one: through the Camera portal and
+    // PipeWire. Without them (no portal, or no camera behind it) the list stays
+    // empty, as before.
     if (!m_pipewireDeviceProvider || !gstObjectHasProperty(GST_OBJECT_CAST(m_pipewireDeviceProvider.get()), "fd"_s)) {
         GST_WARNING("PipeWire Device Provider is missing or too old. Please install PipeWire >= 0.3.64.");
         callback();

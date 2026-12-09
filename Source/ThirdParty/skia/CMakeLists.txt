@@ -884,6 +884,18 @@ else ()
     )
 endif ()
 
+# Embed only the glyphs a printed PDF uses (without it SkPDF embeds whole font files).
+if (TARGET HarfBuzz::Subset)
+    if (HarfBuzz_VERSION VERSION_LESS 2.9.0)
+        message(FATAL_ERROR "Font subsetting in PDFs needs HarfBuzz 2.9.0 or newer (found ${HarfBuzz_VERSION})")
+    endif ()
+    target_link_libraries(Skia PRIVATE
+        HarfBuzz::HarfBuzz
+        HarfBuzz::Subset
+    )
+    target_compile_definitions(Skia PRIVATE SK_PDF_USE_HARFBUZZ_SUBSET)
+endif ()
+
 if (USE_SKIA_OPENTYPE_SVG)
     find_package(EXPAT)
     if (NOT EXPAT_FOUND)

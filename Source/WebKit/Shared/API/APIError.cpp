@@ -79,7 +79,7 @@ const WTF::String& Error::webKitDownloadErrorDomain()
 }
 #endif
 
-#if PLATFORM(GTK)
+#if PLATFORM(GTK) || PLATFORM(WPE)
 const WTF::String& Error::webKitPrintErrorDomain()
 {
     static NeverDestroyed<WTF::String> webKitErrorDomainString(MAKE_STATIC_STRING_IMPL("WebKitPrintError"));

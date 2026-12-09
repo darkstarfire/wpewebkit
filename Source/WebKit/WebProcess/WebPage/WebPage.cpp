@@ -411,6 +411,10 @@
 #include <wtf/spi/darwin/SandboxSPI.h>
 #endif
 
+#if PLATFORM(WPE)
+#include "WebPrintOperationWPE.h"
+#endif
+
 #if PLATFORM(GTK)
 #include "WebPrintOperationGtk.h"
 #include <WebCore/SelectionData.h>
@@ -2202,7 +2206,7 @@ void WebPage::close(CompletionHandler<void()>&& completionHandler)
         m_activeColorChooser = nullptr;
     }
 
-#if PLATFORM(GTK)
+#if PLATFORM(GTK) || PLATFORM(WPE)
     m_printOperation = nullptr;
 #endif
 
@@ -7020,6 +7024,9 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
 #if PLATFORM(GTK)
     if (!m_printOperation)
         m_printOperation = makeUnique<WebPrintOperationGtk>(printInfo);
+#elif PLATFORM(WPE)
+    if (!m_printOperation)
+        m_printOperation = makeUnique<WebPrintOperationWPE>(printInfo);
 #endif
 }
 
@@ -7042,6 +7049,12 @@ void WebPage::endPrintingImmediately()
     m_shouldEndPrintingImmediately = false;
 
     unfreezeLayerTree(LayerTreeFreezeReason::Printing);
+
+#if PLATFORM(WPE)
+    // The UI process ended printing (it was cancelled, or the view went away)
+    // while pages were still being drawn: the operation answers with an error.
+    m_printOperation = nullptr;
+#endif
 
     if (m_printContext) {
         m_printContext = nullptr;
@@ -7237,7 +7250,7 @@ void WebPage::pdfSnapshotAtSize(LocalFrame& localMainFrame, GraphicsContext& con
     }
 }
 
-#if PLATFORM(GTK)
+#if PLATFORM(GTK) || PLATFORM(WPE)
 void WebPage::drawPagesForPrinting(FrameIdentifier frameID, const PrintInfo& printInfo, CompletionHandler<void(std::optional<SharedMemory::Handle>&&, WebCore::ResourceError&&)>&& completionHandler)
 {
     beginPrinting(frameID, printInfo);

@@ -46,6 +46,9 @@ Imported Targets
 ``HarfBuzz::ICU``
   The HarfBuzz ICU library, if found.
 
+``HarfBuzz::Subset``
+  The HarfBuzz font subsetting library, if found.
+
 Result Variables
 ^^^^^^^^^^^^^^^^
 
@@ -134,6 +137,37 @@ if ("ICU" IN_LIST HarfBuzz_FIND_COMPONENTS)
     endif ()
 endif ()
 
+if ("Subset" IN_LIST HarfBuzz_FIND_COMPONENTS)
+    pkg_check_modules(PC_HARFBUZZ_SUBSET QUIET harfbuzz-subset)
+    set(HarfBuzz_Subset_COMPILE_OPTIONS ${PC_HARFBUZZ_SUBSET_CFLAGS_OTHER})
+
+    find_path(HarfBuzz_Subset_INCLUDE_DIR
+        NAMES hb-subset.h
+        HINTS ${PC_HARFBUZZ_SUBSET_INCLUDEDIR} ${PC_HARFBUZZ_SUBSET_INCLUDE_DIRS}
+        PATH_SUFFIXES harfbuzz
+    )
+
+    find_library(HarfBuzz_Subset_LIBRARY
+        NAMES ${HarfBuzz_Subset_NAMES} harfbuzz-subset
+        HINTS ${PC_HARFBUZZ_SUBSET_LIBDIR} ${PC_HARFBUZZ_SUBSET_LIBRARY_DIRS}
+    )
+
+    if (HarfBuzz_Subset_LIBRARY AND HarfBuzz_Subset_INCLUDE_DIR)
+        if (HarfBuzz_FIND_REQUIRED_Subset)
+            list(APPEND HarfBuzz_LIBS_FOUND "Subset (required): ${HarfBuzz_Subset_LIBRARY}")
+        else ()
+            list(APPEND HarfBuzz_LIBS_FOUND "Subset (optional): ${HarfBuzz_Subset_LIBRARY}")
+        endif ()
+    else ()
+        if (HarfBuzz_FIND_REQUIRED_Subset)
+            set(_HarfBuzz_REQUIRED_LIBS_FOUND OFF)
+            list(APPEND HarfBuzz_LIBS_NOT_FOUND "Subset (required)")
+        else ()
+            list(APPEND HarfBuzz_LIBS_NOT_FOUND "Subset (optional)")
+        endif ()
+    endif ()
+endif ()
+
 # Workaround https://github.com/harfbuzz/harfbuzz/pull/4562
 if (HarfBuzz_INCLUDE_DIR AND EXISTS "${HarfBuzz_INCLUDE_DIR}/hb-features.h")
     list(APPEND HarfBuzz_COMPILE_OPTIONS "-DHAVE_HB_FEATURES_H")
@@ -180,14 +214,25 @@ if (HarfBuzz_ICU_LIBRARY AND NOT TARGET HarfBuzz::ICU)
     )
 endif ()
 
+if (HarfBuzz_Subset_LIBRARY AND HarfBuzz_Subset_INCLUDE_DIR AND NOT TARGET HarfBuzz::Subset)
+    add_library(HarfBuzz::Subset UNKNOWN IMPORTED GLOBAL)
+    set_target_properties(HarfBuzz::Subset PROPERTIES
+        IMPORTED_LOCATION "${HarfBuzz_Subset_LIBRARY}"
+        INTERFACE_COMPILE_OPTIONS "${HarfBuzz_Subset_COMPILE_OPTIONS}"
+        INTERFACE_INCLUDE_DIRECTORIES "${HarfBuzz_Subset_INCLUDE_DIR}"
+    )
+endif ()
+
 mark_as_advanced(
     HarfBuzz_INCLUDE_DIR
     HarfBuzz_ICU_INCLUDE_DIR
+    HarfBuzz_Subset_INCLUDE_DIR
     HarfBuzz_LIBRARY
     HarfBuzz_ICU_LIBRARY
+    HarfBuzz_Subset_LIBRARY
 )
 
 if (HarfBuzz_FOUND)
-   set(HarfBuzz_LIBRARIES ${HarfBuzz_LIBRARY} ${HarfBuzz_ICU_LIBRARY})
-   set(HarfBuzz_INCLUDE_DIRS ${HarfBuzz_INCLUDE_DIR} ${HarfBuzz_ICU_INCLUDE_DIR})
+   set(HarfBuzz_LIBRARIES ${HarfBuzz_LIBRARY} ${HarfBuzz_ICU_LIBRARY} ${HarfBuzz_Subset_LIBRARY})
+   set(HarfBuzz_INCLUDE_DIRS ${HarfBuzz_INCLUDE_DIR} ${HarfBuzz_ICU_INCLUDE_DIR} ${HarfBuzz_Subset_INCLUDE_DIR})
 endif ()

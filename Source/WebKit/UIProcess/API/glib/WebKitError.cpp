@@ -74,7 +74,7 @@ GQuark webkit_download_error_quark()
     return g_quark_from_string(API::Error::webKitDownloadErrorDomain().utf8().data());
 }
 
-#if PLATFORM(GTK)
+#if PLATFORM(GTK) || PLATFORM(WPE)
 /**
  * webkit_print_error_quark:
  *

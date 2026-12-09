@@ -90,7 +90,7 @@ public:
     static const WTF::String& webKitDownloadErrorDomain();
 #endif
 
-#if PLATFORM(GTK)
+#if PLATFORM(GTK) || PLATFORM(WPE)
     enum Print {
         Generic = 599,
         PrinterNotFound = 500,

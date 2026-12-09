@@ -27,6 +27,10 @@
 
 #include <WebCore/BoxExtents.h>
 
+#if PLATFORM(WPE)
+#include <WebCore/FloatSize.h>
+#endif
+
 #if USE(APPKIT)
 OBJC_CLASS NSPrintInfo;
 #elif PLATFORM(GTK)
@@ -49,12 +53,17 @@ namespace WebKit {
 
 struct PrintInfo {
     PrintInfo() = default;
-#if PLATFORM(GTK)
+#if PLATFORM(GTK) || PLATFORM(WPE)
+    // Sync is used while the web process waits for the reply of a DOM print
+    // operation (window.print()), so the pages must be drawn without returning
+    // to the main loop.
     enum class PrintMode : uint8_t {
         Async,
         Sync
     };
+#endif
 
+#if PLATFORM(GTK)
 #if HAVE(GTK_UNIX_PRINTING)
     explicit PrintInfo(GtkPrintJob*, PrintMode = PrintMode::Async);
 #endif
@@ -67,6 +76,8 @@ struct PrintInfo {
 #endif
 #if PLATFORM(GTK)
         , GRefPtr<GtkPrintSettings>&&, GRefPtr<GtkPageSetup>&&, PrintMode
+#elif PLATFORM(WPE)
+        , WebCore::FloatSize paperSize, PrintMode
 #endif
         );
 
@@ -83,6 +94,11 @@ struct PrintInfo {
 #if PLATFORM(GTK)
     GRefPtr<GtkPrintSettings> printSettings;
     GRefPtr<GtkPageSetup> pageSetup;
+    PrintMode printMode { PrintMode::Async };
+#elif PLATFORM(WPE)
+    // The sheet, already in its orientation (width and height swapped for
+    // landscape), in points.
+    WebCore::FloatSize paperSize;
     PrintMode printMode { PrintMode::Async };
 #endif
 };

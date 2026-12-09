@@ -347,6 +347,7 @@ WebProcess/WebPage/glib/WebPageGLib.cpp
 WebProcess/WebPage/soup/WebCookieCacheSoup.cpp
 
 WebProcess/WebPage/wpe/WebPageWPE.cpp
+WebProcess/WebPage/wpe/WebPrintOperationWPE.cpp
 
 WebProcess/glib/SystemSettingsManager.cpp
 WebProcess/glib/WebProcessGLib.cpp

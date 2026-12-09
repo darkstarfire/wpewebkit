@@ -25,7 +25,7 @@ header: "ArgumentCoders.h"
 header: "ArgumentCodersGtk.h"
 #endif
 
-#if PLATFORM(GTK)
+#if PLATFORM(GTK) || PLATFORM(WPE)
 [Nested] enum class WebKit::PrintInfo::PrintMode : uint8_t {
     Async,
     Sync
@@ -44,6 +44,9 @@ struct WebKit::PrintInfo {
 #if PLATFORM(GTK)
     GRefPtr<GtkPrintSettings> printSettings;
     GRefPtr<GtkPageSetup> pageSetup;
+    WebKit::PrintInfo::PrintMode printMode;
+#elif PLATFORM(WPE)
+    WebCore::FloatSize paperSize;
     WebKit::PrintInfo::PrintMode printMode;
 #endif
 }
