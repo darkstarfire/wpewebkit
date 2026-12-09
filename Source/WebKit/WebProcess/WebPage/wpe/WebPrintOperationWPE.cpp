@@ -187,6 +187,9 @@ void WebPrintOperationWPE::finish()
 #if USE(SKIA_ENCODERS)
     metadata.jpegDecoder = SkPDF::JPEG::Decode;
     metadata.jpegEncoder = SkPDF::JPEG::Encode;
+    // Opaque images (photos) go in as JPEG instead of lossless Flate, which made
+    // them most of the file. Images with transparency stay Flate with a soft mask.
+    metadata.fEncodingQuality = 85;
 #endif
     if (RefPtr document = m_printContext->frame()->document()) {
         auto title = document->title().utf8();

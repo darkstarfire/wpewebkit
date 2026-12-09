@@ -86,6 +86,13 @@ public:
     void drawNativeImage(const NativeImage&, const FloatRect&, const FloatRect&, ImagePaintingOptions) final;
     void drawPattern(const NativeImage&, const FloatRect& destRect, const FloatRect& srcRect, const AffineTransform&, const FloatPoint& phase, const FloatSize& spacing, ImagePaintingOptions) final;
     void drawRect(const FloatRect&, float) final;
+
+    // Links in printed PDFs (annotations; canvases without them ignore these).
+    void setURLForRect(const URL&, const FloatRect&) final;
+    void setDestinationForRect(const String&, const FloatRect&) final;
+    void addDestinationAtPoint(const String&, const FloatPoint&) final;
+    bool supportsInternalLinks() const final;
+
     void drawLine(const FloatPoint&, const FloatPoint&) final;
     void drawLinesForText(const FloatPoint&, float thickness, std::span<const FloatSegment>, bool isPrinting, bool doubleLines, StrokeStyle) final;
     void drawDotsForDocumentMarker(const FloatRect&, DocumentMarkerLineStyle) final;

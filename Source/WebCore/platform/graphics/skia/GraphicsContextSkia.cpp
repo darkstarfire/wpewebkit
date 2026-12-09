@@ -47,7 +47,9 @@
 #include <cmath>
 #include <ranges>
 WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_BEGIN
+#include <skia/core/SkAnnotation.h>
 #include <skia/core/SkColorFilter.h>
+#include <skia/core/SkData.h>
 #include <skia/core/SkImage.h>
 #include <skia/core/SkPathBuilder.h>
 #include <skia/core/SkPathEffect.h>
@@ -62,6 +64,7 @@ WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_BEGIN
 #include <skia/gpu/ganesh/SkSurfaceGanesh.h>
 WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_END
 #include <wtf/MathExtras.h>
+#include <wtf/URL.h>
 
 #if USE(THEME_ADWAITA)
 #include "Adwaita.h"
@@ -156,6 +159,47 @@ void GraphicsContextSkia::restore(GraphicsContextState::Purpose purpose)
     GraphicsContext::restore(purpose);
     m_canvas.restore();
     popSkiaState();
+}
+
+// Links in printed PDFs: annotations on the canvas, in its current transform
+// (the same as the drawing), recorded in the page SkPicture and written by
+// SkPDF. Raster canvases ignore them.
+void GraphicsContextSkia::setURLForRect(const URL& url, const FloatRect& rect)
+{
+    // Only what a PDF reader can open, never javascript: URLs.
+    if (!url.isValid() || !(url.protocolIsInHTTPFamily() || url.protocolIs("mailto"_s) || url.protocolIs("ftp"_s) || url.protocolIs("tel"_s)))
+        return;
+
+    // SkAnnotation expects an escaped 7-bit ASCII URL (WTF::URL is already escaped).
+    const auto& string = url.string();
+    if (string.isEmpty() || !string.containsOnlyASCII())
+        return;
+
+    auto data = SkData::MakeWithCString(string.utf8().data());
+    SkAnnotateRectWithURL(&m_canvas, rect, data.get());
+}
+
+void GraphicsContextSkia::setDestinationForRect(const String& name, const FloatRect& rect)
+{
+    if (name.isEmpty())
+        return;
+
+    auto data = SkData::MakeWithCString(name.utf8().data());
+    SkAnnotateLinkToDestination(&m_canvas, rect, data.get());
+}
+
+void GraphicsContextSkia::addDestinationAtPoint(const String& name, const FloatPoint& point)
+{
+    if (name.isEmpty())
+        return;
+
+    auto data = SkData::MakeWithCString(name.utf8().data());
+    SkAnnotateNamedDestination(&m_canvas, SkPoint::Make(point.x(), point.y()), data.get());
+}
+
+bool GraphicsContextSkia::supportsInternalLinks() const
+{
+    return true;
 }
 
 // Draws a filled rectangle with a stroked border.
